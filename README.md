@@ -6,8 +6,8 @@
 [![CI](https://github.com/ymmv-fyi/ymmv/actions/workflows/ci.yml/badge.svg)](https://github.com/ymmv-fyi/ymmv/actions/workflows/ci.yml)
 
 One command puts your editor, OS, shell, terminal, theme and the rest of your
-setup on a page at `ymmv.fyi/<handle>`. It takes about 10 seconds. Here's a
-live one: [ymmv.fyi/bardisty](https://ymmv.fyi/bardisty).
+setup on a page at `ymmv.fyi/<handle>`. It takes about 10 seconds. You can
+see a live one at [ymmv.fyi/bardisty](https://ymmv.fyi/bardisty).
 
 ![Running npx ymmv-cli to detect, confirm, and publish a dev stack to a live ymmv.fyi page](docs/demo.gif)
 
@@ -47,22 +47,22 @@ yours:
   3 differ   1 shared
 ```
 
-Any two profiles compare without signing in: `ymmv <a> vs <b>` prints how a
-differs from b. On the web, type a handle into the `diff vs` box on any profile
-page, or go straight to `ymmv.fyi/<a>/vs/<b>`.
+You can compare any two profiles without signing in. `ymmv <a> vs <b>` prints
+how a differs from b. On the web, type a handle into the `diff vs` box on any
+profile page, or go straight to `ymmv.fyi/<a>/vs/<b>`.
 
 ## Updating your page
 
 Run `ymmv` again. The preview marks what publishing would change on your live
 page: `~` changed, `+` new, `-` cleared. If nothing would change, it says so,
-and Enter leaves the page alone.
+and pressing Enter leaves the page alone.
 
 At the `Publish to ymmv.fyi/<you>?` prompt:
 
 - `y` publishes.
 - `n` stops without publishing.
-- `e` edits one field by name, or `all` of them. Enter at the field question
-  goes back to the card.
+- `e` edits one field by name, or `all` of them. Pressing Enter when it asks
+  which field takes you back to the card.
 - `d` shows up when your machine now detects a different tool than the one
   you saved. Say you switched to Neovim. The Editor row then reads
   `(detected: Neovim)`, and `d` asks about each marked row. `y` takes the
@@ -143,18 +143,20 @@ YMMV_API=http://localhost:8788 node packages/cli/dist/cli.js bardisty
 ```
 
 Stop it before `test:e2e`, which serves its own fresh build on the same port and
-refuses to start while anything holds it.
+refuses to start while the port is in use.
 
 `pnpm demo` re-records `docs/demo.gif` from `docs/demo/demo.tape`. It runs the
 tape against a local Worker with a demo account, so it needs no sign-in and sends
 nothing to ymmv.fyi. It needs [VHS](https://github.com/charmbracelet/vhs) 0.10.0,
 ttyd and ffmpeg, on Linux, WSL or macOS. The gif is drawn in Geist Mono from
-`docs/demo/fonts`: Linux and WSL also need fontconfig, and on macOS install those
-fonts first. Maintainers re-record the gif when they cut a release, so leave it
-out of a pull request. If you ran `pnpm demo`, restore it with
-`git restore --source=HEAD --staged --worktree docs/demo.gif`. A change to the
-first publish's questions fails `packages/cli/test/demo-tape.test.ts` until
-the tape's `Wait` lines match.
+`docs/demo/fonts`. Linux and WSL also need fontconfig, and on macOS you install
+those fonts first.
+
+Maintainers re-record the gif when they cut a release, so leave it out of a pull
+request. If you ran `pnpm demo`, restore it with
+`git restore --source=HEAD --staged --worktree docs/demo.gif`. If you change the
+questions that the CLI asks on a first publish,
+`packages/cli/test/demo-tape.test.ts` fails until the tape's `Wait` lines match.
 
 Versions come from tags. Every `package.json` stays at `0.0.0`, and CI stamps
 the real version from the `vX.Y.Z` tag at publish time. Don't bump anything.
