@@ -1,0 +1,231 @@
+---
+// The profile page's inline compare form (DESIGN.md → Pages → Profile). Isolated into its own
+// component so its client script only ships on live profile pages that have a stack — never on the
+// landing page's Profile example or on empty profiles. The diff engine + pairCells chunk loads on
+// demand when the visitor focuses or submits the form, in parallel with fetching their profile.
+import type { Profile } from "@ymmv/shared";
+import InstallCommand from "./InstallCommand.astro";
+
+interface Props {
+  profile: Profile;
+  youHint?: boolean;
+}
+const { profile, youHint = false } = Astro.props;
+const { handle } = profile;
+// the form's error line: what a handle is, never what was typed (no echo of input)
+const YOU_HINT = "Enter a GitHub handle: letters, digits and single hyphens, up to 39.";
+// Embed the viewed profile's raw entries so inline compare only fetches the visitor's profile
+// (cutting compare API traffic in half). Escapes HTML-significant chars and bidi controls so
+// untrusted values can never break out of the JSON script tag or leak raw bidi controls into HTML.
+const theirsJson = JSON.stringify({
+  schema_version: profile.schema_version,
+  handle: profile.handle,
+  entries: profile.entries,
+  extras: [],
+  updated_at: profile.updated_at,
+}).replace(/[<>&\u2028\u2029\p{Bidi_Control}]/gu, (ch) =>
+  `\\u${(ch.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
+);
+---
+
+<form class="compare" action={`/${handle}`} data-compare={handle} novalidate>
+  <label class="compare-label" for="compare-you">
+    How does your setup compare with {handle}’s?
+  </label>
+  <div class="compare-row">
+    {/* no maxlength: it would cut a pasted https://github.com/<handle> before the script
+        strips the prefix. The 39 cap lives in validation (script + ?you= handler). */}
+    <input
+      class="compare-input"
+      id="compare-you"
+      name="you"
+      placeholder="Your GitHub handle"
+      autocomplete="off"
+      autocapitalize="off"
+      autocorrect="off"
+      spellcheck="false"
+      enterkeyhint="go"
+      data-1p-ignore
+      data-lpignore="true"
+      aria-describedby="compare-msg"
+      aria-invalid={youHint ? "true" : undefined}
+    />
+    <button class="compare-btn" type="submit">
+      <span class="compare-btn-t">Compare</span>
+    </button>
+    <button class="compare-clear" type="button" data-compare-clear hidden>
+      Clear
+    </button>
+  </div>
+  {/* A returning visitor finds their handle already in the box (the handle saved by their
+      last compare): one tap to compare. Inline, so the box never paints empty first. It
+      never compares on its own, and never fills over a server-rendered error. */}
+  <script is:inline>
+    (function () {
+      var input = document.getElementById("compare-you");
+      if (!input || input.getAttribute("aria-invalid") === "true") return;
+      try {
+        var last = localStorage.getItem("ymmv-you");
+        if (
+          last &&
+          !input.value &&
+          last.length <= 39 &&
+          /^[a-zA-Z0-9](?:-?[a-zA-Z0-9])*$/.test(last)
+        ) {
+          input.value = last;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  {/* the polite live region is in the tree before any message, so the first one is read */}
+  <p
+    class="compare-msg"
+    id="compare-msg"
+    aria-live="polite"
+    data-compare-msg
+    data-kind={youHint ? "error" : ""}
+  >
+    {youHint ? YOU_HINT : ""}
+  </p>
+  {/* the miss state: the command right where the visitor is reading */}
+  <div class="compare-miss" data-compare-miss hidden>
+    <InstallCommand />
+  </div>
+  <script type="application/json" data-theirs set:html={theirsJson} />
+</form>
+
+<script>
+  // The inline compare. The normalization is the ?you= handler's ([handle]/index.astro), step for
+  // step — keep the two identical: trim, leading @s, one pasted github.com/ or ymmv.fyi/ prefix
+  // (optionally http(s)://, any case), one trailing slash. e2e runs one input table through both.
+  import type { Profile } from "@ymmv/shared";
+
+  const root = document.querySelector<HTMLElement>("[data-profile]");
+  const form = root?.querySelector<HTMLFormElement>("[data-compare]");
+  if (root && form) {
+    const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel) as T;
+    const theirsHandle = form.dataset.compare ?? "";
+    const input = $<HTMLInputElement>("#compare-you");
+    const submit = $<HTMLButtonElement>(".compare-btn");
+    const submitText = $(".compare-btn-t");
+    const clear = $<HTMLButtonElement>("[data-compare-clear]");
+    const msg = $("[data-compare-msg]");
+    const miss = $("[data-compare-miss]");
+    const status = $("[data-compare-status]");
+    const table = $("[data-stack]");
+    const body = $("[data-stack-body]");
+    const youHead = $("[data-stack-you]");
+    const original = [...body.childNodes].map((n) => n.cloneNode(true));
+
+    let theirs: Profile | null = null;
+    const theirsEl = form.querySelector<HTMLScriptElement>("script[data-theirs]");
+    if (theirsEl?.textContent) {
+      try {
+        theirs = JSON.parse(theirsEl.textContent) as Profile;
+      } catch {}
+    }
+
+    let compareMod: Promise<typeof import("../lib/profile-compare.ts")> | null = null;
+    const loadCompare = () => (compareMod ??= import("../lib/profile-compare.ts"));
+    input.addEventListener("focus", () => void loadCompare(), { once: true });
+
+    const HANDLE = /^[a-zA-Z0-9](?:-?[a-zA-Z0-9])*$/;
+    const normalize = (v: string) =>
+      v
+        .trim()
+        .replace(/^@+/, "")
+        .replace(/^(?:https?:\/\/)?(?:github\.com|ymmv\.fyi)\//i, "")
+        .replace(/\/$/, "");
+    const valid = (v: string) => HANDLE.test(v) && v.length <= 39;
+
+    async function fetchProfile(handle: string): Promise<Profile | null> {
+      const res = await fetch(`/api/v1/u/${encodeURIComponent(handle)}`, {
+        headers: { accept: "application/json" },
+        // a stalled request would hold "Comparing…" for minutes; give up and say so instead
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as Profile;
+    }
+
+    // aria-disabled, not disabled: a disabled button drops keyboard focus mid-compare
+    let busy = false;
+    function pending(on: boolean) {
+      busy = on;
+      submit.setAttribute("aria-disabled", String(on));
+      submit.setAttribute("aria-busy", String(on));
+      submitText.textContent = on ? "Comparing…" : "Compare";
+    }
+
+    function say(text: string, kind: "ok" | "error" | "miss" | "fail" | "") {
+      msg.textContent = text;
+      msg.dataset.kind = kind;
+      // success is announced, not shown: the counts above the table already say it on screen
+      msg.classList.toggle("sr-only", kind === "ok");
+      miss.hidden = kind !== "miss";
+      if (kind === "error") input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+
+    function reset() {
+      body.replaceChildren(...original.map((n) => n.cloneNode(true)));
+      youHead.hidden = true;
+      status.hidden = true;
+      table.classList.remove("is-compared");
+      clear.hidden = true;
+      say("", "");
+    }
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (busy) return; // one request at a time
+      const you = normalize(input.value);
+      if (!valid(you)) {
+        say("Enter a GitHub handle: letters, digits and single hyphens, up to 39.", "error");
+        input.focus();
+        return;
+      }
+      pending(true);
+      try {
+        const [{ renderComparison }, mine, viewed] = await Promise.all([
+          loadCompare(),
+          fetchProfile(you),
+          theirs ? Promise.resolve(theirs) : fetchProfile(theirsHandle),
+        ]);
+        if (viewed) theirs = viewed;
+        if (!mine) {
+          reset();
+          say(`No ymmv profile for ${you} yet. Publish yours, then compare:`, "miss");
+          return;
+        }
+        if (!theirs) throw new Error("profile gone");
+        renderComparison(mine, theirs, { table, body, youHead, status, clear, say });
+        try {
+          localStorage.setItem("ymmv-you", you);
+        } catch (e) {}
+      } catch {
+        say("Couldn’t load that profile. Check your connection and try again.", "fail");
+      } finally {
+        pending(false);
+      }
+    });
+    // punish late, reward early: no error while typing a first attempt; once one shows, it clears
+    // the moment the value becomes a valid handle (and stays while it isn't)
+    input.addEventListener("input", () => {
+      if (input.getAttribute("aria-invalid") === "true" && valid(normalize(input.value)))
+        say("", "");
+    });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && table.classList.contains("is-compared")) {
+        ev.preventDefault();
+        reset();
+      }
+    });
+    clear.addEventListener("click", () => {
+      reset();
+      input.value = "";
+      input.focus();
+    });
+  }
+</script>

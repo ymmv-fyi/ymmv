@@ -14,10 +14,10 @@ import { sanitizeText } from "../../../lib/sanitize.ts";
 const theirsRaw = String(Astro.params.handle ?? "");
 const mineRaw = String(Astro.params.viewer ?? "");
 
-const [theirs, mine] = await Promise.all([
-  resolveProfile(env.DB, theirsRaw),
-  resolveProfile(env.DB, mineRaw),
-]);
+const sameHandle = theirsRaw.toLowerCase() === mineRaw.toLowerCase();
+const [theirs, mine] = sameHandle
+  ? await resolveProfile(env.DB, theirsRaw).then((r) => [r, r] as const)
+  : await Promise.all([resolveProfile(env.DB, theirsRaw), resolveProfile(env.DB, mineRaw)]);
 
 // Keep the diff URL canonical: follow either side's rename to the current handle.
 if (theirs.kind === "renamed") {
