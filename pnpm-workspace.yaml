@@ -18,6 +18,13 @@ overrides:
   "svgo@>=4.0.0 <4.1.0": ">=4.1.0"
   # postcss (GHSA-r28c-9q8g-f849) via vite and postcss-load-config.
   "postcss@<8.5.18": ">=8.5.18"
+  # ws DoS (GHSA-37g9-w4hg-h9qr) via miniflare and @cloudflare/vite-plugin (both pin ws
+  # exactly); capped <9 to stay inside 8.x.
+  "ws@>=8.0.0 <8.23.0": ">=8.23.0 <9"
+  # css-what (GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4) via svgo
+  # and css-select (svgo 4.1.0 still depends on ^7.0.0; 8.x keeps the same API as pure
+  # ESM for Node >=20.19, supported by our Node >=22 floor via import and require(esm)).
+  "css-what@<8.1.0": ">=8.1.0 <9"
 
 # Allow these dependencies to run their install/build scripts (pnpm 10+ gates them
 # by default). workerd backs @cloudflare/vitest-plugin; esbuild backs Vite/Vitest;
