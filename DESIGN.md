@@ -109,7 +109,7 @@ landing's "Update with the same command" tile shows a sample of it.
   1200×630.
 - **The sky**: the landing hero's Borealis canvas (`src/gpu/`), palette deep cyan → mint → near
   white on `--bg`; the shaders are plain WGSL in `src/gpu/aurora.wgsl`. It thins out behind the hero
-  copy (`aurora-hero.ts` measures the copy every frame).
+  copy (`aurora-hero.ts` measures the copy on layout and font changes).
 
 ## Layout
 

@@ -125,21 +125,19 @@ export async function resolveProfile(
   const profile = liveProfile(liveRows);
   if (profile) return { kind: "live", profile };
 
-  // Not live → was it renamed away? Resolve history to the owner's CURRENT, published handle.
-  const hist = await db
-    .prepare("SELECT github_id FROM handle_history WHERE old_handle_lower = ?")
+  // Not live → was it renamed away? Resolve history + owner's current published handle in one query.
+  const owner = await db
+    .prepare(
+      "SELECT u.handle, u.handle_lower, u.updated_at FROM handle_history h " +
+        "JOIN users u ON u.github_id = h.github_id " +
+        "WHERE h.old_handle_lower = ?",
+    )
     .bind(handleLower)
-    .first<{ github_id: number }>();
+    .first<{ handle: string | null; handle_lower: string | null; updated_at: string | null }>();
 
-  if (hist) {
-    const owner = await db
-      .prepare("SELECT handle, handle_lower, updated_at FROM users WHERE github_id = ?")
-      .bind(hist.github_id)
-      .first<{ handle: string | null; handle_lower: string | null; updated_at: string | null }>();
-    // Redirect only to a published owner whose current handle differs; else the target is gone (404).
-    if (owner?.handle && owner.updated_at && owner.handle_lower !== handleLower) {
-      return { kind: "renamed", handle: owner.handle };
-    }
+  // Redirect only to a published owner whose current handle differs; else the target is gone (404).
+  if (owner?.handle && owner.updated_at && owner.handle_lower !== handleLower) {
+    return { kind: "renamed", handle: owner.handle };
   }
 
   return { kind: "notfound" };

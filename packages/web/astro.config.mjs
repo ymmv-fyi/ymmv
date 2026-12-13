@@ -46,4 +46,27 @@ export default defineConfig({
     // `compile` pre-optimizes images at build time, so no Cloudflare Images binding is needed.
     imageService: "compile",
   }),
+  vite: {
+    plugins: [
+      {
+        // Strip comments and redundant whitespace from raw WGSL imports at build time so source
+        // stays documented while the aurora chunk ships smaller and parses faster in WebGPU.
+        name: "minify-wgsl-raw",
+        transform(code, id) {
+          if (!id.endsWith(".wgsl?raw")) return null;
+          const match = code.match(/^export default (".*");?\s*$/s);
+          if (!match) return null;
+          const src = JSON.parse(match[1]);
+          const min = src
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/\/\/[^\n]*/g, "")
+            .replace(/[ \t]+/g, " ")
+            .replace(/\s*\n\s*/g, "\n")
+            .replace(/ ?([{}()[\];,:]) ?/g, "$1")
+            .trim();
+          return { code: `export default ${JSON.stringify(min)};`, map: null };
+        },
+      },
+    ],
+  },
 });
